@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Beautiful Notes Generator</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        /* Custom scrollbar for better aesthetics */
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: #f1f1f1; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb { background: #c1c1c1; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #a8a8a8; }
+        
+        .drag-active {
+            border-color: #3b82f6 !important;
+            background-color: #eff6ff !important;
+        }
+        
+        .loader {
+            border: 3px solid #f3f3f3;
+            border-radius: 50%;
+            border-top: 3px solid #3b82f6;
+            width: 24px;
+            height: 24px;
+            -webkit-animation: spin 1s linear infinite; /* Safari */
+            animation: spin 1s linear infinite;
+            display: inline-block;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        /* Pseudo-fullscreen class to bypass iframe restrictions */
+        .pseudo-fullscreen {
+            position: fixed !important;
+            top: 0 !important;
+            left: 0 !important;
+            width: 100vw !important;
+            height: 100vh !important;
+            z-index: 9999 !important;
+            margin: 0 !important;
+            border-radius: 0 !important;
+        }
+    </style>
+</head>
+<body class="bg-gray-50 text-gray-800 font-sans min-h-screen flex flex-col relative selection:bg-blue-100 selection:text-blue-900">
+
+    <!-- Loading State Overlay -->
+    <div id="loadingOverlay" class="hidden fixed inset-0 bg-white/90 backdrop-blur-sm z-50 flex flex-col items-center justify-center transition-all">
+        <div class="loader mb-6 w-12 h-12 border-4 border-blue-200 border-t-blue-600"></div>
+        <h3 class="text-2xl font-bold text-gray-800 mb-2">Analyzing Document(s)</h3>
+        <p class="text-base text-gray-500 max-w-md text-center">Extracting concepts, structuring arguments, and generating your high-density beautiful notes...</p>
+    </div>
+
+    <main class="flex-1 w-full max-w-4xl mx-auto px-4 py-16 sm:px-6 lg:px-8 flex flex-col">
+        
+        <!-- Info & Upload Section -->
+        <div class="w-full max-w-2xl mx-auto text-center space-y-8">
+            
+            <!-- Tool Info -->
+            <div class="space-y-4">
+                <div class="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-blue-600 text-white shadow-lg mb-2">
+                    <i data-lucide="book-open" class="w-8 h-8"></i>
+                </div>
+                <h1 class="text-4xl font-extrabold text-gray-900 tracking-tight">AI Beautiful Notes Generator</h1>
+                <p class="text-lg text-gray-600 leading-relaxed">
+                    Transform dense textbook pages into premium, highly-structured HTML study dashboards optimized for active recall, analytical writing, and A4 printing.
+                </p>
+
+                <!-- How it works pipeline -->
+                <div class="flex items-center justify-center gap-2 sm:gap-4 text-xs sm:text-sm font-medium text-gray-500 mt-6 bg-gray-100 py-2 px-4 sm:px-6 rounded-full w-max mx-auto border border-gray-200 shadow-inner">
+                    <span class="flex items-center gap-1.5"><i data-lucide="file-up" class="w-4 h-4"></i> Input</span>
+                    <i data-lucide="arrow-right" class="w-4 h-4 text-gray-400"></i>
+                    <span class="flex items-center gap-1.5 text-blue-600"><i data-lucide="sparkles" class="w-4 h-4"></i> Gemini 2.5 Flash</span>
+                    <i data-lucide="arrow-right" class="w-4 h-4 text-gray-400"></i>
+                    <span class="flex items-center gap-1.5 text-gray-800"><i data-lucide="layout-dashboard" class="w-4 h-4"></i> Output</span>
+                </div>
+            </div>
+
+            <!-- API Key Input -->
+            <div class="max-w-md mx-auto relative z-20">
+                <div class="relative flex items-center">
+                    <input type="password" id="apiKeyInput" placeholder="Enter your Gemini API Key" 
+                           class="w-full pl-11 pr-12 py-3 text-center text-sm border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 shadow-sm transition-shadow" />
+                    <i data-lucide="key" class="w-5 h-5 text-gray-400 absolute left-4"></i>
+                    <button id="apiKeyHelpBtn" class="absolute right-2 p-2 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors focus:outline-none" title="How to get an API Key">
+                        <i data-lucide="help-circle" class="w-5 h-5"></i>
+                    </button>
+                </div>
+                <p class="mt-2 text-xs text-gray-500 flex items-center justify-center gap-1">
+                    <i data-lucide="shield-check" class="w-3.5 h-3.5 text-green-500"></i>
+                    Your Gemini API Key is safe, strictly local, and is not saved anywhere.
+                </p>
+
+                <!-- Instructions Dropdown -->
+                <div id="apiKeyInstructions" class="hidden absolute top-full left-0 right-0 mt-2 bg-white border border-gray-200 shadow-xl rounded-xl p-5 text-left z-30">
+                    <h4 class="font-bold text-gray-800 mb-3 flex items-center gap-2">
+                        <i data-lucide="key-round" class="w-4 h-4 text-blue-600"></i> How to get your free API Key
+                    </h4>
+                    <ol class="list-decimal pl-5 text-sm text-gray-600 space-y-2.5 marker:text-blue-500 marker:font-semibold">
+                        <li><strong>Go to Google AI Studio:</strong> Visit <a href="https://aistudio.google.com" target="_blank" class="text-blue-600 hover:underline">aistudio.google.com</a> and sign in with your Google account.</li>
+                        <li><strong>Navigate to API Keys:</strong> Look for the <em>Get API key</em> tab in the left-hand navigation menu.</li>
+                        <li><strong>Create the Key:</strong> Click the <em>Create API key</em> button.</li>
+                        <li><strong>Select a Project:</strong> Select to create a new project if this is your first time.</li>
+                        <li><strong>Copy and Save:</strong> Copy the generated key. For security reasons, you will not be able to view the full key again once you close the pop-up, so store it securely in a password manager!</li>
+                    </ol>
+                </div>
+            </div>
+
+            <!-- Upload Zone -->
+            <div class="bg-white rounded-2xl shadow-sm border border-gray-200 p-2">
+                <div id="dropZone" class="border-2 border-dashed border-gray-300 rounded-xl p-10 text-center transition-all hover:bg-gray-50 hover:border-blue-400 cursor-pointer group">
+                    <!-- Added 'multiple' attribute for multiple files -->
+                    <input type="file" id="fileInput" accept="image/*,application/pdf" class="hidden" multiple />
+                    <div class="bg-blue-50 text-blue-600 w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-4 group-hover:scale-110 transition-transform shadow-sm">
+                        <i data-lucide="upload-cloud" class="w-8 h-8"></i>
+                    </div>
+                    <p class="text-lg font-semibold text-gray-800 mb-1">Click to upload or drag & drop</p>
+                    <p class="text-sm text-gray-500">Supports multiple Images (JPG, PNG) and PDFs</p>
+                </div>
+
+                <!-- Selected File Preview -->
+                <div id="filePreviewContainer" class="hidden bg-gray-50 rounded-xl p-4 flex-col gap-3 border border-gray-100">
+                    <div id="fileList" class="max-h-48 overflow-y-auto space-y-2 pr-2 custom-scrollbar">
+                        <!-- Files will be injected here -->
+                    </div>
+                    <div class="flex justify-between items-center pt-2 border-t border-gray-200 mt-2">
+                        <button id="addMoreFilesBtn" class="text-sm text-blue-600 font-semibold hover:text-blue-800 flex items-center gap-1 transition-colors">
+                            <i data-lucide="plus-circle" class="w-4 h-4"></i> Add More
+                        </button>
+                        <button id="removeAllFilesBtn" class="text-sm text-red-500 hover:text-red-700 transition-colors">Clear All</button>
+                    </div>
+                </div>
+            </div>
+
+            <button id="generateBtn" disabled class="hidden w-full max-w-md mx-auto bg-blue-600 hover:bg-blue-700 disabled:bg-gray-300 disabled:cursor-not-allowed text-white font-semibold py-4 px-6 rounded-xl shadow-md hover:shadow-lg transition-all items-center justify-center gap-2 text-lg">
+                <i data-lucide="wand-2" class="w-5 h-5"></i>
+                <span>Generate Beautiful Notes</span>
+            </button>
+            
+            <div id="errorMsg" class="hidden text-sm text-red-600 bg-red-50 p-4 rounded-xl border border-red-100 break-words text-left max-w-md mx-auto"></div>
+        </div>
+
+        <!-- Output Section (Hidden Initially) -->
+        <div id="outputSection" class="hidden mt-16 bg-white rounded-2xl shadow-xl border border-gray-200 overflow-hidden flex flex-col transition-all duration-300" style="height: 800px;">
+            <!-- Tabs & Actions -->
+            <div class="bg-gray-50 border-b border-gray-200 px-6 flex flex-col sm:flex-row items-center justify-between shrink-0 gap-4 py-2 sm:py-0 z-10">
+                <div class="flex gap-2 w-full sm:w-auto overflow-x-auto" id="tabs">
+                    <button data-tab="preview" class="px-5 py-4 text-sm font-semibold text-blue-600 border-b-2 border-blue-600 flex items-center gap-2 whitespace-nowrap">
+                        <i data-lucide="layout" class="w-4 h-4"></i> Live Preview
+                    </button>
+                    <button data-tab="code" class="px-5 py-4 text-sm font-semibold text-gray-500 hover:text-gray-800 border-b-2 border-transparent flex items-center gap-2 whitespace-nowrap transition-colors">
+                        <i data-lucide="code" class="w-4 h-4"></i> HTML Source
+                    </button>
+                </div>
+                <div id="actionsPanel" class="flex gap-3 w-full sm:w-auto pb-2 sm:pb-0">
+                    <button id="fullscreenBtn" class="flex-1 sm:flex-none px-4 py-2 bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 text-sm font-semibold rounded-lg transition-colors flex items-center justify-center gap-2 shadow-sm">
+                        <i data-lucide="maximize" class="w-4 h-4"></i> Fullscreen
+                    </button>
+                    <button id="printBtn" class="flex-1 sm:flex-none px-4 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-sm font-semibold rounded-lg transition-colors flex items-center justify-center gap-2 shadow-sm">
+                        <i data-lucide="printer" class="w-4 h-4"></i> Print
+                    </button>
+                    <button id="copyBtn" class="flex-1 sm:flex-none px-4 py-2 bg-white hover:bg-gray-50 text-gray-700 text-sm font-semibold rounded-lg transition-colors flex items-center justify-center gap-2 border border-gray-300 shadow-sm">
+                        <i data-lucide="copy" class="w-4 h-4"></i> Copy
+                    </button>
+                    <button id="downloadBtn" class="flex-1 sm:flex-none px-4 py-2 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-sm font-semibold rounded-lg transition-colors flex items-center justify-center gap-2 shadow-sm">
+                        <i data-lucide="download" class="w-4 h-4"></i> Download
+                    </button>
+                </div>
+            </div>
+
+            <!-- Content Area -->
+            <div class="flex-1 relative bg-gray-100">
+                <!-- Iframe Preview -->
+                <iframe id="previewFrame" class="absolute inset-0 w-full h-full bg-white border-0"></iframe>
+                
+                <!-- Code View -->
+                <div id="codeView" class="hidden absolute inset-0 bg-[#1e1e1e] overflow-hidden">
+                    <textarea id="codeEditor" readonly class="w-full h-full bg-transparent text-[#d4d4d4] font-mono text-sm resize-none focus:outline-none custom-scrollbar p-6"></textarea>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        // Initialize Icons
+        lucide.createIcons();
+
+        // Environment API Key Setup (Gemini System Instruction)
+        const apiKey = ""; 
+
+        // State
+        let currentFiles = [];
+        let generatedHtml = "";
+
+        // The Master Prompt
+        const SYSTEM_PROMPT = `Role: You are an expert Instructional Designer and Lead UI/UX Developer specializing in interactive, long-form competitive exam preparation (e.g., State Civil Services Mains).
+Task: Transform the provided image/document of a dense textbook page into a premium HTML/CSS study dashboard optimized for analytical essay writing, active recall, and extreme high-density A4 printing.
+Constraint 1 - Content Integrity, Compaction & STRICT ANTI-HALLUCINATION:
+
+Zero Data Loss: Extract and include every single explanation, fact, concept, nuance, and data point present in the image.
+Whitespace & Line Break Elimination (CRITICAL): Completely ignore the physical layout, excessive whitespace, and arbitrary line breaks of the original document. Merge fragmented sentences and floating words back together into a continuous, logical flow.
+No Summarization: Retain the full argumentative depth. Do NOT make it brief.
+Exact Meaning, Representational Format: Do not copy walls of text. Translate the meaning into structured arguments, dimensions, and critical evaluations.
+Native Language: Output the text in the exact same language that primarily appears in the input image.
+ABSOLUTE STRICTNESS (No Hallucinations & No Fluff): Do NOT add outside arguments, geographical facts, historical facts, or concepts not present in the original text. Do NOT invent grandiose chapter titles. Do NOT add meta-commentary tags. Stick 100% to the literal text provided.
+No Source Attribution: Do NOT mention, cite, or reference the source material, book name, author, publisher, or page numbers anywhere in the generated output.
+Constraint 2 - The Topper's Analytical Anatomy:
+Deconstruct the content into the following specific frameworks (if present in the text):
+
+Context & Origins: Definitions and background.
+Multidimensional Analysis: Break the topic into distinct dimensions.
+The "Facts:" Framework: Extract any examples, specific cases, or historian quotes and place them immediately under the concept they prove.
+Pseudo-Equations: If the text describes a relationship, represent it mathematically (e.g., तेज गर्मी + न्यून वायुदाब = मानसून का आकर्षण).
+Critical Evaluation & Way Forward: Pros/Cons, limitations, and future outlooks.
+Constraint 3 - Print-Optimized UI & Smart Space Organization:
+
+Clear Visual Hierarchy: Establish a logical flow using distinct heading sizes (h1, h2, h3). Let the content dictate the flow naturally.
+Ultra-Compact CSS (A4 Print Ready): Use a clean white background (#FFFFFF). You MUST use space-saving CSS: tight margins, minimal padding inside cards (padding: 0.5rem;), and compact line heights (line-height: 1.3;). Use Inter for headings, Lora/Georgia for body.
+Diagram Scaling CSS (CRITICAL): You MUST include this specific CSS to ensure the top diagram is readable: .mermaid { width: 100%; display: flex; justify-content: center; margin: 1.5rem 0; } .mermaid svg { max-width: 100%; height: auto; min-height: 250px; }
+High-Density Layout: Organize the space effectively to minimize wasted paper. Use a compact, continuous flow. Where appropriate, use CSS Flexbox or Grid to place smaller, related data cards or stat boxes side-by-side.
+Card-Based Architecture: Place every major heading into its own UI "Card" with a subtle border. Use break-inside: avoid; so cards, tables, and diagrams are never cut in half across printed pages.
+Visual Anchors (Icons): Prefix every heading and major bullet point with a contextually relevant Emoji.
+Active Recall (Collapsibles OPEN by default): For detailed explanations, use HTML <details open> and <summary> tags.
+Evidence Highlighting: Wrap specific "Evidence Anchors" in a <span> with a light grey highlight so they pop visually.
+Constraint 4 - Visual Interrupts & STRICT MERMAID SYNTAX:
+
+Generate a central diagram at the top of the document mapping out the entire topic structure.
+Diagram Readability Rule: Keep node labels EXTREMELY short (1-3 words max). Do not put full sentences inside the diagram nodes, as this causes the text to shrink and become unreadable.
+ANTI-SYNTAX ERROR RULE: To prevent Mermaid version 10+ syntax errors, you MUST use safe alphanumeric node IDs (e.g., A, B, node1). You MUST wrap all display labels (especially those containing Hindi, spaces, or special characters) in double quotes inside brackets.
+Correct Example: A["राजस्थान बांगड़"] --> B["घग्घर मैदान"]
+Output Format: Provide a single, standalone HTML file containing all necessary CSS (internal <style>) and the Mermaid.js CDN (<script type="module">import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs'; mermaid.initialize({ startOnLoad: true });<\/script>).`;
+
+        // DOM Elements
+        const dropZone = document.getElementById('dropZone');
+        const fileInput = document.getElementById('fileInput');
+        const filePreviewContainer = document.getElementById('filePreviewContainer');
+        const fileListEl = document.getElementById('fileList');
+        const addMoreFilesBtn = document.getElementById('addMoreFilesBtn');
+        const removeAllFilesBtn = document.getElementById('removeAllFilesBtn');
+        const generateBtn = document.getElementById('generateBtn');
+        const loadingOverlay = document.getElementById('loadingOverlay');
+        const errorMsg = document.getElementById('errorMsg');
+        const outputSection = document.getElementById('outputSection');
+        const previewFrame = document.getElementById('previewFrame');
+        const codeView = document.getElementById('codeView');
+        const codeEditor = document.getElementById('codeEditor');
+        const tabs = document.querySelectorAll('#tabs button');
+        const copyBtn = document.getElementById('copyBtn');
+        const downloadBtn = document.getElementById('downloadBtn');
+        const fullscreenBtn = document.getElementById('fullscreenBtn');
+        const printBtn = document.getElementById('printBtn');
+        const apiKeyHelpBtn = document.getElementById('apiKeyHelpBtn');
+        const apiKeyInstructions = document.getElementById('apiKeyInstructions');
+
+        // Help Instructions Toggle
+        apiKeyHelpBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            apiKeyInstructions.classList.toggle('hidden');
+        });
+
+        // Close instructions when clicking outside
+        document.addEventListener('click', (e) => {
+            if (!apiKeyInstructions.contains(e.target) && !apiKeyHelpBtn.contains(e.target)) {
+                apiKeyInstructions.classList.add('hidden');
+            }
+        });
+
+        // File Drag & Drop Handlers
+        ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
+            dropZone.addEventListener(eventName, preventDefaults, false);
+        });
+
+        function preventDefaults(e) {
+            e.preventDefault();
+            e.stopPropagation();
+        }
+
+        ['dragenter', 'dragover'].forEach(eventName => {
+            dropZone.addEventListener(eventName, () => dropZone.classList.add('drag-active'), false);
+        });
+
+        ['dragleave', 'drop'].forEach(eventName => {
+            dropZone.addEventListener(eventName, () => dropZone.classList.remove('drag-active'), false);
+        });
+
+        dropZone.addEventListener('drop', (e) => {
+            const dt = e.dataTransfer;
+            const files = dt.files;
+            handleFiles(files);
+        });
+
+        dropZone.addEventListener('click', () => fileInput.click());
+        fileInput.addEventListener('change', function() { handleFiles(this.files); });
+        
+        addMoreFilesBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            fileInput.click();
+        });
+
+        // Global function to remove individual files
+        window.removeFile = function(index) {
+            currentFiles.splice(index, 1);
+            if (currentFiles.length === 0) {
+                removeAllFilesBtn.click();
+            } else {
+                renderFileList();
+            }
+        };
+
+        function renderFileList() {
+            fileListEl.innerHTML = '';
+            currentFiles.forEach((file, index) => {
+                const item = document.createElement('div');
+                item.className = 'flex items-center justify-between bg-white p-2.5 rounded-lg border border-gray-200 shadow-sm';
+                item.innerHTML = `
+                    <div class="flex items-center gap-3 overflow-hidden">
+                        <div class="bg-blue-50 text-blue-600 p-2 rounded-md shrink-0">
+                            <i data-lucide="${file.type.startsWith('image/') ? 'image' : 'file-text'}" class="w-5 h-5"></i>
+                        </div>
+                        <div class="text-left truncate">
+                            <p class="text-sm font-semibold text-gray-900 truncate">${file.name}</p>
+                            <p class="text-xs text-gray-500">${(file.size / 1024 / 1024).toFixed(2)} MB</p>
+                        </div>
+                    </div>
+                    <button onclick="removeFile(${index})" class="text-gray-400 hover:text-red-500 transition-colors p-2 hover:bg-red-50 rounded-lg shrink-0">
+                        <i data-lucide="x" class="w-4 h-4"></i>
+                    </button>
+                `;
+                fileListEl.appendChild(item);
+            });
+            lucide.createIcons();
+        }
+
+        function handleFiles(files) {
+            if (files.length === 0) return;
+            
+            for (let file of files) {
+                if (!file.type.startsWith('image/') && file.type !== 'application/pdf') {
+                    showError("Only images (PNG, JPG) and PDFs are supported.");
+                    continue;
+                }
+                currentFiles.push(file);
+            }
+
+            if (currentFiles.length === 0) return;
+
+            renderFileList();
+            
+            dropZone.classList.add('hidden');
+            filePreviewContainer.classList.remove('hidden');
+            filePreviewContainer.classList.add('flex');
+            
+            generateBtn.classList.remove('hidden');
+            generateBtn.classList.add('flex');
+            generateBtn.disabled = false;
+            
+            hideError();
+            fileInput.value = ''; // Reset input to allow adding the same file again if necessary
+        }
+
+        removeAllFilesBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            currentFiles = [];
+            fileInput.value = '';
+            dropZone.classList.remove('hidden');
+            
+            filePreviewContainer.classList.add('hidden');
+            filePreviewContainer.classList.remove('flex');
+            
+            generateBtn.classList.add('hidden');
+            generateBtn.classList.remove('flex');
+            generateBtn.disabled = true;
+        });
+
+        // Tab Switching Logic
+        tabs.forEach(tab => {
+            tab.addEventListener('click', () => {
+                if (!generatedHtml) return;
+                
+                tabs.forEach(t => {
+                    t.classList.remove('text-blue-600', 'border-blue-600');
+                    t.classList.add('text-gray-500', 'border-transparent');
+                });
+                
+                tab.classList.remove('text-gray-500', 'border-transparent');
+                tab.classList.add('text-blue-600', 'border-blue-600');
+
+                const target = tab.dataset.tab;
+                if (target === 'preview') {
+                    previewFrame.classList.remove('hidden');
+                    codeView.classList.add('hidden');
+                } else {
+                    previewFrame.classList.add('hidden');
+                    codeView.classList.remove('hidden');
+                }
+            });
+        });
+
+        // Copy / Download logic
+        copyBtn.addEventListener('click', () => {
+            if (!generatedHtml) return;
+            const originalHTML = copyBtn.innerHTML;
+            try {
+                const tempTextArea = document.createElement("textarea");
+                tempTextArea.value = generatedHtml;
+                document.body.appendChild(tempTextArea);
+                tempTextArea.select();
+                document.execCommand("copy");
+                document.body.removeChild(tempTextArea);
+                
+                copyBtn.innerHTML = `<i data-lucide="check" class="w-4 h-4 text-green-600"></i> <span class="text-green-600">Copied!</span>`;
+                lucide.createIcons();
+                setTimeout(() => {
+                    copyBtn.innerHTML = originalHTML;
+                    lucide.createIcons();
+                }, 2000);
+            } catch (err) {
+                console.error("Copy failed", err);
+            }
+        });
+
+        downloadBtn.addEventListener('click', () => {
+            if (!generatedHtml) return;
+            const blob = new Blob([generatedHtml], { type: 'text/html' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `beautiful_notes_${new Date().getTime()}.html`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        });
+
+        // Fullscreen logic
+        fullscreenBtn.addEventListener('click', () => {
+            if (!generatedHtml) return;
+            
+            // Ensure we are showing the preview before going fullscreen
+            tabs[0].click(); 
+            
+            // Toggle pseudo-fullscreen class
+            outputSection.classList.toggle('pseudo-fullscreen');
+            
+            if (outputSection.classList.contains('pseudo-fullscreen')) {
+                fullscreenBtn.innerHTML = `<i data-lucide="minimize" class="w-4 h-4"></i> Exit Fullscreen`;
+            } else {
+                fullscreenBtn.innerHTML = `<i data-lucide="maximize" class="w-4 h-4"></i> Fullscreen`;
+            }
+            lucide.createIcons();
+        });
+
+        // Print logic
+        printBtn.addEventListener('click', () => {
+            if (!generatedHtml) return;
+            
+            // Ensure we are showing the preview before going printing
+            tabs[0].click(); 
+            
+            previewFrame.contentWindow.focus();
+            previewFrame.contentWindow.print();
+        });
+
+        // Core Generation Logic
+        generateBtn.addEventListener('click', async () => {
+            if (currentFiles.length === 0) return;
+
+            hideError();
+            loadingOverlay.classList.remove('hidden');
+            generateBtn.disabled = true;
+
+            try {
+                const activeKey = document.getElementById('apiKeyInput').value.trim() || apiKey;
+
+                if (!activeKey) {
+                    throw new Error("API Key is missing. Please provide a Gemini API Key.");
+                }
+
+                // Construct parts payload with all files
+                const parts = [{ text: SYSTEM_PROMPT }];
+                
+                for (const file of currentFiles) {
+                    const base64Data = await readFileAsBase64(file);
+                    parts.push({
+                        inlineData: {
+                            mimeType: file.type,
+                            data: base64Data
+                        }
+                    });
+                }
+
+                const result = await fetchWithRetry(activeKey, parts);
+                
+                let textResult = result.candidates?.[0]?.content?.parts?.[0]?.text;
+                if (!textResult) throw new Error("Received empty or invalid response from API.");
+
+                generatedHtml = extractHtml(textResult);
+
+                // Update UI Views
+                codeEditor.value = generatedHtml;
+                previewFrame.srcdoc = generatedHtml;
+                
+                // Show output section and scroll to it
+                outputSection.classList.remove('hidden');
+                setTimeout(() => {
+                    outputSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }, 100);
+
+                // Ensure preview tab is active
+                tabs[0].click();
+
+            } catch (err) {
+                showError(err.message || "An error occurred during generation.");
+            } finally {
+                loadingOverlay.classList.add('hidden');
+                generateBtn.disabled = false;
+            }
+        });
+
+        // Helpers
+        function readFileAsBase64(file) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => {
+                    const base64 = reader.result.split(',')[1];
+                    resolve(base64);
+                };
+                reader.onerror = () => reject(new Error("Failed to read file"));
+                reader.readAsDataURL(file);
+            });
+        }
+
+        function extractHtml(text) {
+            const htmlMatch = text.match(/```html\s*([\s\S]*?)\s*```/);
+            if (htmlMatch) return htmlMatch[1].trim();
+            const genericMatch = text.match(/```\s*([\s\S]*?)\s*```/);
+            if (genericMatch) return genericMatch[1].trim();
+            return text.trim();
+        }
+
+        function showError(msg) {
+            errorMsg.innerHTML = `<div class="flex items-start gap-2"><i data-lucide="alert-circle" class="w-5 h-5 shrink-0 mt-0.5"></i> <span>${msg}</span></div>`;
+            lucide.createIcons();
+            errorMsg.classList.remove('hidden');
+        }
+
+        function hideError() {
+            errorMsg.classList.add('hidden');
+            errorMsg.textContent = '';
+        }
+
+        // Exponential backoff fetch
+        async function fetchWithRetry(activeKey, parts, retries = 5) {
+            // Using stable gemini-2.5-flash as requested to fix "model not found" on v1beta
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${activeKey}`;
+            
+            const payload = {
+                contents: [{
+                    role: "user",
+                    parts: parts
+                }]
+            };
+
+            const options = {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            };
+
+            const delays = [1000, 2000, 4000, 8000, 16000];
+            
+            for (let i = 0; i < retries; i++) {
+                try {
+                    const response = await fetch(url, options);
+                    const data = await response.json();
+                    
+                    if (!response.ok) {
+                        const errorMsg = data.error?.message || `HTTP error ${response.status}`;
+                        throw new Error(errorMsg);
+                    }
+                    
+                    return data;
+                } catch (e) {
+                    if (i === retries - 1) throw e;
+                    await new Promise(res => setTimeout(res, delays[i]));
+                }
+            }
+        }
+    </script>
+</body>
+</html>
